@@ -1,7 +1,7 @@
 import { MESES, CORTOS } from "@/lib/labels";
 import { mesNum } from "@/lib/ciclo";
 
-export type OrigenTC = "real" | "ritmo" | "promedio" | "manual" | "sin_datos";
+export type OrigenTC = "real" | "extracto" | "ritmo" | "promedio" | "manual" | "sin_datos";
 
 /** '2026-09' → 'Septiembre 2026'. */
 export function etiquetaMes(ym: string): string {
@@ -22,7 +22,8 @@ export function etiquetaVigencia(desde: string, hasta: string | null): string {
 }
 
 const ORIGEN: Record<OrigenTC, string> = {
-  real: "factura",
+  real: "consumo del ciclo",
+  extracto: "según extracto",
   ritmo: "a este ritmo",
   promedio: "promedio 3 ciclos",
   manual: "ajustado",
@@ -31,4 +32,9 @@ const ORIGEN: Record<OrigenTC, string> = {
 
 export function etiquetaOrigenTC(origen: OrigenTC): string {
   return ORIGEN[origen];
+}
+
+/** La etiqueta de la tarjeta en un mes del Plan: " + consumo" cuando el extracto no cubre todas las tarjetas. */
+export function etiquetaTC(tc: { origen: OrigenTC; mezcla?: boolean }): string {
+  return tc.mezcla ? `${etiquetaOrigenTC(tc.origen)} + consumo` : etiquetaOrigenTC(tc.origen);
 }

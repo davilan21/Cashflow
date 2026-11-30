@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { etiquetaMes, etiquetaMesCorta, etiquetaVigencia, etiquetaOrigenTC } from "./etiquetas";
+import { etiquetaMes, etiquetaMesCorta, etiquetaVigencia, etiquetaOrigenTC, etiquetaTC } from "./etiquetas";
 
 describe("etiquetaMes", () => {
   it("mes largo con mayúscula y año", () => {
@@ -19,10 +19,19 @@ describe("etiquetaVigencia", () => {
 
 describe("etiquetaOrigenTC", () => {
   it("texto por origen", () => {
-    expect(etiquetaOrigenTC("real")).toBe("factura");
+    expect(etiquetaOrigenTC("real")).toBe("consumo del ciclo");
+    expect(etiquetaOrigenTC("extracto")).toBe("según extracto");
     expect(etiquetaOrigenTC("ritmo")).toBe("a este ritmo");
     expect(etiquetaOrigenTC("promedio")).toBe("promedio 3 ciclos");
     expect(etiquetaOrigenTC("manual")).toBe("ajustado");
     expect(etiquetaOrigenTC("sin_datos")).toBe("sin historial");
+  });
+});
+
+describe("etiquetaTC", () => {
+  it("agrega ' + consumo' solo cuando el extracto se mezcla con consumo", () => {
+    expect(etiquetaTC({ origen: "extracto", mezcla: true })).toBe("según extracto + consumo");
+    expect(etiquetaTC({ origen: "extracto", mezcla: false })).toBe("según extracto");
+    expect(etiquetaTC({ origen: "ritmo" })).toBe("a este ritmo");
   });
 });
