@@ -1,5 +1,5 @@
 import { cicloDe, cicloFin, cicloInicio, desplazarMes, diasCorridosEnRango, diasEntre, mesDe } from "@/lib/ciclo";
-import type { Expense, PlanAjuste, PlanPago, PlanRubro, Tarjeta, TarjetaAbono, TarjetaExtracto, TipoRubro } from "@/lib/types";
+import type { Expense, PlanAjuste, PlanPago, PlanRubro, Tarjeta, TarjetaExtracto, TipoRubro } from "@/lib/types";
 import type { OrigenTC } from "./etiquetas";
 
 export interface LineaPlan {
@@ -108,8 +108,7 @@ export function calcularTC(
   ajustes: PlanAjuste[],
   mes: string,
   hoy: string,
-  extractos: TarjetaExtracto[] = [],
-  abonos: TarjetaAbono[] = []
+  extractos: TarjetaExtracto[] = []
 ): TCPlan {
   const ciclo = cicloQuePagaEn(mes);
   const estado = estadoCiclo(ciclo, hoy);
@@ -121,12 +120,10 @@ export function calcularTC(
     if (delCiclo.length === 0) {
       return { monto: real, origen: "real", editable: false, ciclo, referencia: real, origenReferencia: "real" };
     }
-    // Lo que dice el banco, menos lo abonado antes del mes: eso ya salió de la caja de un mes anterior.
-    const inicioMes = `${mes}-01`;
-    const segunExtractos = delCiclo.reduce((s, e) => {
-      const abonadoAntes = abonos.filter((a) => a.extracto_id === e.id && a.fecha < inicioMes).reduce((t, a) => t + a.monto, 0);
-      return s + Math.max(0, e.pago_total - abonadoAntes);
-    }, 0);
+    // Lo que dice el banco. Los abonos no se restan: un abono anticipado (p. ej. el
+    // 28 para un extracto que vence el 2) no lo suma ningún otro mes, así que
+    // restarlo acá lo haría desaparecer del Plan. Se cuenta entero en el mes en que vence.
+    const segunExtractos = delCiclo.reduce((s, e) => s + e.pago_total, 0);
     // Las tarjetas del sistema sin extracto entran por su consumo.
     const sinExtracto = TARJETAS_DEL_SISTEMA.filter((t) => !delCiclo.some((e) => e.tarjeta === t)).map((t) =>
       totalCiclo(gastos.filter((g) => g.tarjeta === t), ciclo)
@@ -188,10 +185,10 @@ export function calcularPlan(opts: {
   mesesAtras?: number;
   mesesAdelante?: number;
   pagos?: PlanPago[];
-  extractos?: TarjetaExtracto[];
-  abonos?: TarjetaAbono[];
+  /** Obligatorio: un llamador que lo omita mostraría otra cifra que /plan sin que nada avise. */
+  extractos: TarjetaExtracto[];
 }): MesPlan[] {
-  const { rubros, ajustes, gastos, hoy, mesesAtras = 3, mesesAdelante = 6, pagos = [], extractos = [], abonos = [] } = opts;
+  const { rubros, ajustes, gastos, hoy, mesesAtras = 3, mesesAdelante = 6, pagos = [], extractos } = opts;
   const mesActual = mesDe(hoy);
   let acumulado: number | null = null;
 
@@ -200,7 +197,7 @@ export function calcularPlan(opts: {
     const fijos = lineasDe(rubros, ajustes, mes, "fijo", pagos);
     const totalIngresos = suma(ingresos);
     const totalFijos = suma(fijos);
-    const tc = calcularTC(gastos, ajustes, mes, hoy, extractos, abonos);
+    const tc = calcularTC(gastos, ajustes, mes, hoy, extractos);
     const ahorro = ingresos.length === 0 ? null : totalIngresos - totalFijos - tc.monto;
 
     const esActual = mes === mesActual;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { hoyISO } from "@/lib/ciclo";
@@ -22,7 +22,7 @@ export function AbonoModal({
   resumen: ResumenTarjeta;
   /** Los abonos de este extracto. */
   abonos: TarjetaAbono[];
-  onRegistrar: (monto: number, fecha: string, nota: string | null) => void;
+  onRegistrar: (monto: number, fecha: string, nota: string | null) => Promise<void>;
   onBorrar: (abonoId: string) => void;
   onCerrar: () => void;
 }) {
@@ -30,12 +30,24 @@ export function AbonoModal({
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
   const [error, setError] = useState("");
+  // Un doble toque o Enter + clic no puede insertar el abono dos veces.
+  // El ref corta en el mismo tick; el estado deshabilita el botón.
+  const enviandoRef = useRef(false);
+  const [enviando, setEnviando] = useState(false);
 
-  const registrar = () => {
+  const registrar = async () => {
+    if (enviandoRef.current) return;
     const m = parsearMonto(monto);
     if (!m || m <= 0) return setError("Escribe cuánto abonaste.");
     if (!fecha) return setError("Elige la fecha del abono.");
-    onRegistrar(m, fecha, nota.trim() ? nota.trim().slice(0, 120) : null);
+    enviandoRef.current = true;
+    setEnviando(true);
+    try {
+      await onRegistrar(m, fecha, nota.trim() ? nota.trim().slice(0, 120) : null);
+    } finally {
+      enviandoRef.current = false;
+      setEnviando(false);
+    }
   };
 
   return (
@@ -95,8 +107,8 @@ export function AbonoModal({
 
       <div className="flex gap-2 mt-4.5">
         <Button onClick={onCerrar}>Cerrar</Button>
-        <Button variant="primary" onClick={registrar}>
-          Registrar abono
+        <Button variant="primary" onClick={registrar} disabled={enviando}>
+          {enviando ? "Guardando…" : "Registrar abono"}
         </Button>
       </div>
     </Modal>

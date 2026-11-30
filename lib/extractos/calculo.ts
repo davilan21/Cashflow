@@ -1,5 +1,8 @@
-import { cicloFin, cicloInicio, cicloPago, desplazarMes, mesDe } from "@/lib/ciclo";
+import { cicloPago, desplazarMes, mesDe } from "@/lib/ciclo";
+import { nombreMes } from "@/lib/labels";
+import { estadoCiclo } from "@/lib/plan/calculo";
 import { estadoPago, type EstadoPago } from "@/lib/pagos/estado";
+import type { NuevoExtracto } from "./queries";
 import type { TarjetaAbono, TarjetaExtracto } from "@/lib/types";
 
 export interface ResumenTarjeta {
@@ -67,9 +70,9 @@ export function resumenAPagar(extractos: TarjetaExtracto[], abonos: TarjetaAbono
  * vencido; sin extractos, hasta su fecha de pago (para invitar a cargarlos).
  */
 export function cicloDelBloque(cicloVisto: string, extractos: TarjetaExtracto[], abonos: TarjetaAbono[], hoy: string): string | null {
-  // estadoCiclo vive en lib/plan/calculo, que importa este módulo: se compara a mano.
-  if (hoy > cicloFin(cicloVisto)) return cicloVisto;
-  if (hoy < cicloInicio(cicloVisto)) return null;
+  const estado = estadoCiclo(cicloVisto, hoy);
+  if (estado === "cerrado") return cicloVisto;
+  if (estado === "no_iniciado") return null;
 
   const anterior = desplazarMes(cicloVisto, -1);
   const r = resumenAPagar(extractos, abonos, anterior, hoy);
@@ -87,7 +90,12 @@ export function venceCoincideConCiclo(ciclo: string, vence: string): boolean {
  * la coma, los centavos (que se descartan). null si no hay pesos.
  */
 export function parsearMonto(texto: string): number | null {
-  const pesos = texto.replace(/[^\d,]/g, "").split(",")[0];
+  const limpio = texto.replace(/[^\d.,]/g, "");
+  const partes = limpio.split(",");
+  // Una sola coma, al final y con 1 o 2 decimales. "5,481,383" o "5,694,138.37"
+  // (formato estadounidense) se rechazan en vez de leerse como 5.
+  if (partes.length > 2 || (partes.length === 2 && !/^\d{1,2}$/.test(partes[1]))) return null;
+  const pesos = partes[0].replace(/\./g, "");
   return pesos ? Number(pesos) : null;
 }
 
@@ -109,3 +117,61 @@ export function quitarExtracto(
   };
 }
 
+
+/** Lo que muestra el bloque, o null si no va. Con un error de lectura no va: no se sabe si hay extractos. */
+export function bloqueAPagar(
+  cicloVisto: string,
+  extractos: TarjetaExtracto[],
+  abonos: TarjetaAbono[],
+  hoy: string,
+  lecturaFallida: boolean
+): { ciclo: string; resumen: ResumenAPagar } | null {
+  if (lecturaFallida) return null;
+  const ciclo = cicloDelBloque(cicloVisto, extractos, abonos, hoy);
+  return ciclo ? { ciclo, resumen: resumenAPagar(extractos, abonos, ciclo, hoy) } : null;
+}
+
+export interface FormExtracto {
+  /** Al editar, la clave guardada: no se regenera (puede no tener la forma otra-NNNN). */
+  tarjetaFija: string | null;
+  opcion: "principal" | "respaldo" | "otra";
+  ultimos4: string;
+  nombre: string;
+  total: string;
+  minimo: string;
+  vence: string;
+  corte: string;
+}
+
+/** Valida el formulario con las mismas reglas que la base, para dar un mensaje claro en vez de un error de check. */
+export function validarExtracto(form: FormExtracto, ciclo: string): { datos: NuevoExtracto } | { error: string } {
+  const tarjeta = form.tarjetaFija ?? (form.opcion === "otra" ? claveTarjetaOtra(form.ultimos4) : form.opcion);
+  if (!tarjeta) return { error: "Escribe los últimos 4 dígitos de la tarjeta." };
+  const nombre = form.nombre.trim();
+  if (!nombre) return { error: "Ponle un nombre a la tarjeta." };
+  const pagoTotal = parsearMonto(form.total);
+  if (pagoTotal === null) return { error: "Escribe el pago total del extracto." };
+  const pagoMinimo = form.minimo.trim() ? parsearMonto(form.minimo) : 0;
+  if (pagoMinimo === null) return { error: "Escribe el pago mínimo como aparece en el extracto." };
+  if (pagoMinimo > pagoTotal) return { error: "El mínimo no puede ser mayor que el pago total." };
+  if (!form.vence || !venceCoincideConCiclo(ciclo, form.vence)) {
+    const m = desplazarMes(ciclo, 1);
+    return { error: `La fecha límite tiene que caer en ${nombreMes(m)} de ${m.slice(0, 4)}.` };
+  }
+  return {
+    datos: {
+      tarjeta,
+      nombre: nombre.slice(0, 60),
+      ciclo,
+      fecha_corte: form.corte || null,
+      vence: form.vence,
+      pago_total: pagoTotal,
+      pago_minimo: pagoMinimo,
+    },
+  };
+}
+
+/** El extracto ya cargado de esa tarjeta en ese ciclo: "+ Extracto" lo edita en vez de pisarlo a ciegas. */
+export function extractoExistente(extractos: TarjetaExtracto[], ciclo: string, tarjeta: string | null): TarjetaExtracto | undefined {
+  return tarjeta ? extractos.find((e) => e.ciclo === ciclo && e.tarjeta === tarjeta) : undefined;
+}

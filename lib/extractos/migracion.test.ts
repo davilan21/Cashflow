@@ -7,6 +7,7 @@ import { join } from "node:path";
 // que la política FUNCIONE (eso es el test con SET ROLE en producción).
 const sql = () =>
   readFileSync(join(__dirname, "../../supabase/migrations/0016_extractos_tarjeta.sql"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/--.*$/gm, "")
     .replace(/\s+/g, " ")
     .toLowerCase();
@@ -39,7 +40,17 @@ describe("migración 0016_extractos_tarjeta", () => {
     );
   });
 
+  it("nada que abra o desarme la protección", () => {
+    for (const malo of [/disable row level security/, /drop policy/, /alter policy/, /using \(true\)/, /with check \(true\)/, /security definer/]) {
+      expect(sql()).not.toMatch(malo);
+    }
+  });
+
   for (const t of ["tarjeta_extractos", "tarjeta_abonos"]) {
+    it(`${t}: una sola política (las permisivas se suman con OR)`, () => {
+      expect(sql().match(new RegExp(`create policy [^;]* on ${t}\\b`, "g"))).toHaveLength(1);
+    });
+
     it(`${t}: RLS por cuenta`, () => {
       tiene(new RegExp(`alter table ${t} enable row level security`));
       tiene(
@@ -52,7 +63,8 @@ describe("migración 0016_extractos_tarjeta", () => {
     it(`${t}: grants explícitos, nada para anon`, () => {
       tiene(new RegExp(`revoke all on table ${t} from anon, authenticated`));
       tiene(new RegExp(`grant select, insert, update, delete on table ${t} to authenticated`));
-      expect(sql()).not.toMatch(new RegExp(`grant [^;]* on table ${t} to [^;]*anon`));
+      expect(sql()).not.toMatch(new RegExp(`grant [^;]* on (table )?${t}\\b[^;]* to [^;]*(anon|public)`));
+      expect(sql()).not.toMatch(/on all tables in schema/);
     });
   }
 });

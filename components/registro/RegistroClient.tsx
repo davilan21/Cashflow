@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { listarGastos, listarCategorias, obtenerSettings, actualizarTopes } from "@/lib/supabase/queries";
 import { borrarAbono, borrarExtracto, guardarExtracto, listarAbonos, listarExtractos, registrarAbono, type NuevoExtracto } from "@/lib/extractos/queries";
-import { cicloDelBloque, quitarExtracto, resumenAPagar } from "@/lib/extractos/calculo";
+import { bloqueAPagar, quitarExtracto } from "@/lib/extractos/calculo";
 import { useGastos } from "@/hooks/useGastos";
 import { useToast } from "@/hooks/useToast";
 import {
@@ -238,19 +238,27 @@ export function RegistroClient({
   };
 
   // Extractos y abonos: el estado solo cambia con lo que la base confirma.
-  const cicloBloque = cicloDelBloque(ciclo, extractos, abonos, hoy);
-  const resumenBloque = cicloBloque ? resumenAPagar(extractos, abonos, cicloBloque, hoy) : null;
+  // Con un error de lectura no hay bloque: no se sabe si hay extractos.
+  const bloque = bloqueAPagar(ciclo, extractos, abonos, hoy, bloqueado);
+  const cicloBloque = bloque?.ciclo ?? null;
+  const resumenBloque = bloque?.resumen ?? null;
 
   const guardarElExtracto = async (datos: NuevoExtracto) => {
     const { data, error: err } = await guardarExtracto(supabase, cuentaId, datos);
-    if (err || !data) return mostrar("No se pudo guardar el extracto");
+    if (err || !data) {
+      mostrar("No se pudo guardar el extracto");
+      return;
+    }
     setExtractos((xs) => [...xs.filter((x) => x.id !== data.id), data]);
     setEditandoExtracto(undefined);
   };
 
   const borrarElExtracto = async (id: string) => {
     const { error: err } = await borrarExtracto(supabase, cuentaId, id);
-    if (err) return mostrar("No se pudo borrar el extracto");
+    if (err) {
+      mostrar("No se pudo borrar el extracto");
+      return;
+    }
     const r = quitarExtracto(extractos, abonos, id);
     setExtractos(r.extractos);
     setAbonos(r.abonos);
@@ -259,7 +267,10 @@ export function RegistroClient({
 
   const registrarElAbono = async (extractoId: string, monto: number, fecha: string, nota: string | null) => {
     const { data, error: err } = await registrarAbono(supabase, cuentaId, extractoId, monto, fecha, nota);
-    if (err || !data) return mostrar("No se pudo registrar el abono");
+    if (err || !data) {
+      mostrar("No se pudo registrar el abono");
+      return;
+    }
     setAbonos((xs) => [...xs, data]);
     setAbonandoA(null);
   };
@@ -411,8 +422,9 @@ export function RegistroClient({
         <ExtractoModal
           ciclo={cicloBloque}
           inicial={editandoExtracto}
+          extractos={extractos}
           onGuardar={guardarElExtracto}
-          onBorrar={() => editandoExtracto && borrarElExtracto(editandoExtracto.id)}
+          onBorrar={borrarElExtracto}
           onCerrar={() => setEditandoExtracto(undefined)}
         />
       )}

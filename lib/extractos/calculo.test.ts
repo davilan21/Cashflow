@@ -6,6 +6,9 @@ import {
   parsearMonto,
   claveTarjetaOtra,
   quitarExtracto,
+  bloqueAPagar,
+  validarExtracto,
+  extractoExistente,
 } from "./calculo";
 import type { TarjetaAbono, TarjetaExtracto } from "@/lib/types";
 
@@ -200,5 +203,108 @@ describe("quitarExtracto", () => {
     const r = quitarExtracto([VISA, OCC], [av, ao], "v");
     expect(r.extractos.map((e) => e.id)).toEqual(["o"]);
     expect(r.abonos.map((a) => a.id)).toEqual([ao.id]);
+  });
+});
+
+describe("cicloDelBloque: bordes", () => {
+  it("una deuda vencida e impaga se sigue viendo", () => {
+    expect(cicloDelBloque("2026-12", [VISA], [], "2026-12-05")).toBe("2026-11");
+  });
+
+  it("pagado se ve hasta el día del vencimiento inclusive", () => {
+    const pagada = [abono({ extracto_id: "v", monto: 5_481_383 })];
+    expect(cicloDelBloque("2026-12", [VISA], pagada, "2026-12-02")).toBe("2026-11");
+    expect(cicloDelBloque("2026-12", [VISA], pagada, "2026-12-03")).toBeNull();
+  });
+
+  it("el 14 el ciclo sigue en curso; el 15 ya está cerrado", () => {
+    // 2026-11 = 15 oct – 14 nov.
+    expect(cicloDelBloque("2026-11", [VISA], [], "2026-11-14")).toBeNull();
+    expect(cicloDelBloque("2026-11", [VISA], [], "2026-11-15")).toBe("2026-11");
+  });
+});
+
+describe("bloqueAPagar", () => {
+  it("con error de lectura no hay bloque: nunca dice 'todavía no cargaste'", () => {
+    expect(bloqueAPagar("2026-12", [], [], "2026-11-30", true)).toBeNull();
+    expect(bloqueAPagar("2026-11", [], [], "2026-11-30", true)).toBeNull();
+  });
+
+  it("sin error devuelve el ciclo y su resumen", () => {
+    const b = bloqueAPagar("2026-12", [VISA, OCC], [], "2026-11-30", false)!;
+    expect(b.ciclo).toBe("2026-11");
+    expect(b.resumen.falta).toBe(11_175_521);
+    expect(bloqueAPagar("2027-01", [VISA], [], "2026-11-30", false)).toBeNull();
+  });
+});
+
+describe("parsearMonto: formatos que no son colombianos", () => {
+  it("rechaza el formato estadounidense en vez de leer 5", () => {
+    expect(parsearMonto("5,481,383")).toBeNull();
+    expect(parsearMonto("5,694,138.37")).toBeNull();
+  });
+
+  it("acepta una coma decimal con uno o dos dígitos", () => {
+    expect(parsearMonto("62.176,5")).toBe(62_176);
+    expect(parsearMonto("62176,50")).toBe(62_176);
+  });
+});
+
+describe("validarExtracto", () => {
+  const FORM = {
+    tarjetaFija: null,
+    opcion: "principal" as const,
+    ultimos4: "",
+    nombre: "VISA ·8244",
+    total: "5.481.383",
+    minimo: "3.204.854",
+    vence: "2026-12-02",
+    corte: "2026-11-16",
+  };
+
+  it("arma los datos del extracto", () => {
+    expect(validarExtracto(FORM, "2026-11")).toEqual({
+      datos: {
+        tarjeta: "principal",
+        nombre: "VISA ·8244",
+        ciclo: "2026-11",
+        fecha_corte: "2026-11-16",
+        vence: "2026-12-02",
+        pago_total: 5_481_383,
+        pago_minimo: 3_204_854,
+      },
+    });
+  });
+
+  it("mínimo vacío es 0 y corte vacío es null", () => {
+    const r = validarExtracto({ ...FORM, minimo: "", corte: "" }, "2026-11");
+    expect(r).toMatchObject({ datos: { pago_minimo: 0, fecha_corte: null } });
+  });
+
+  it("rechaza lo que la base rechazaría, con un mensaje claro", () => {
+    expect(validarExtracto({ ...FORM, minimo: "6.000.000" }, "2026-11")).toEqual({ error: "El mínimo no puede ser mayor que el pago total." });
+    expect(validarExtracto({ ...FORM, vence: "2027-01-05" }, "2026-11")).toEqual({ error: "La fecha límite tiene que caer en diciembre de 2026." });
+    expect(validarExtracto({ ...FORM, vence: "" }, "2026-11")).toEqual({ error: "La fecha límite tiene que caer en diciembre de 2026." });
+    expect(validarExtracto({ ...FORM, total: "" }, "2026-11")).toEqual({ error: "Escribe el pago total del extracto." });
+    expect(validarExtracto({ ...FORM, total: "5,481,383" }, "2026-11")).toEqual({ error: "Escribe el pago total del extracto." });
+    expect(validarExtracto({ ...FORM, nombre: "  " }, "2026-11")).toEqual({ error: "Ponle un nombre a la tarjeta." });
+    expect(validarExtracto({ ...FORM, opcion: "otra", ultimos4: "61" }, "2026-11")).toEqual({ error: "Escribe los últimos 4 dígitos de la tarjeta." });
+  });
+
+  it("tarjeta otra: clave a partir de los 4 dígitos", () => {
+    expect(validarExtracto({ ...FORM, opcion: "otra", ultimos4: "6152" }, "2026-11")).toMatchObject({ datos: { tarjeta: "otra-6152" } });
+  });
+
+  it("al editar conserva la clave guardada, aunque no tenga el formato otra-NNNN", () => {
+    const r = validarExtracto({ ...FORM, tarjetaFija: "occidente-6152", opcion: "otra", ultimos4: "occidente-6152" }, "2026-11");
+    expect(r).toMatchObject({ datos: { tarjeta: "occidente-6152" } });
+  });
+});
+
+describe("extractoExistente", () => {
+  it("encuentra el extracto de esa tarjeta en ese ciclo", () => {
+    expect(extractoExistente([VISA, OCC], "2026-11", "respaldo")?.id).toBe("o");
+    expect(extractoExistente([VISA, OCC], "2026-12", "respaldo")).toBeUndefined();
+    expect(extractoExistente([VISA, OCC], "2026-11", null)).toBeUndefined();
   });
 });

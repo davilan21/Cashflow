@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { rangoMeses, rubroAplica, lineasDe, estadoCiclo, totalCiclo, promedioCiclosCerrados, calcularTC, calcularPlan } from "./calculo";
-import type { PlanRubro, PlanAjuste, Expense, PlanPago, Tarjeta, TarjetaExtracto, TarjetaAbono } from "@/lib/types";
+import type { PlanRubro, PlanAjuste, Expense, PlanPago, Tarjeta, TarjetaExtracto } from "@/lib/types";
 
 // Fábricas: solo lo que importa para el cálculo; el resto es relleno fijo.
 export function rubro(p: Partial<PlanRubro> & Pick<PlanRubro, "id" | "tipo" | "monto_default" | "desde">): PlanRubro {
@@ -229,25 +229,25 @@ describe("calcularPlan", () => {
   const gastos = [gasto("2026-08-01", 3_000_000)];
 
   it("10 meses, el actual marcado", () => {
-    const plan = calcularPlan({ rubros, ajustes: [], gastos, hoy });
+    const plan = calcularPlan({ extractos: [], rubros, ajustes: [], gastos, hoy });
     expect(plan).toHaveLength(10);
     expect(plan.filter((m) => m.esActual).map((m) => m.mes)).toEqual(["2026-09"]);
   });
 
   it("ahorro = ingresos − fijos − tc, negativo permitido", () => {
-    const plan = calcularPlan({ rubros, ajustes: [], gastos, hoy });
+    const plan = calcularPlan({ extractos: [], rubros, ajustes: [], gastos, hoy });
     const dic = plan.find((m) => m.mes === "2026-12")!; // paga el ciclo 11, no iniciado → promedio
     expect(dic.totalIngresos).toBe(10_000_000);
     expect(dic.totalFijos).toBe(2_000_000);
     expect(dic.tc.monto).toBe(3_000_000);
     expect(dic.ahorro).toBe(5_000_000);
 
-    const caro = calcularPlan({ rubros, ajustes: [ajuste("2026-12", null, 20_000_000)], gastos, hoy });
+    const caro = calcularPlan({ extractos: [], rubros, ajustes: [ajuste("2026-12", null, 20_000_000)], gastos, hoy });
     expect(caro.find((m) => m.mes === "2026-12")!.ahorro).toBe(-12_000_000);
   });
 
   it("acumulado: null en pasados, = ahorro en el actual, suma hacia adelante", () => {
-    const plan = calcularPlan({ rubros, ajustes: [], gastos, hoy });
+    const plan = calcularPlan({ extractos: [], rubros, ajustes: [], gastos, hoy });
     const [jun, jul, ago, sep, oct] = plan;
     expect(jun.acumulado).toBeNull();
     expect(jul.acumulado).toBeNull();
@@ -257,14 +257,14 @@ describe("calcularPlan", () => {
   });
 
   it("sin rubros de ingreso: ahorro null, acumulado null", () => {
-    const plan = calcularPlan({ rubros: [rubros[1]], ajustes: [], gastos, hoy });
+    const plan = calcularPlan({ extractos: [], rubros: [rubros[1]], ajustes: [], gastos, hoy });
     expect(plan.every((m) => m.ahorro === null)).toBe(true);
     expect(plan.every((m) => m.acumulado === null)).toBe(true);
   });
 
   it("un ingreso que arranca en el futuro: los meses anteriores quedan en null y el acumulado arranca ahí", () => {
     const tardio = [rubro({ id: "nomina", tipo: "ingreso", monto_default: 10_000_000, desde: "2026-12" })];
-    const plan = calcularPlan({ rubros: tardio, ajustes: [], gastos, hoy });
+    const plan = calcularPlan({ extractos: [], rubros: tardio, ajustes: [], gastos, hoy });
     const sep = plan.find((m) => m.mes === "2026-09")!;
     const dic = plan.find((m) => m.mes === "2026-12")!;
     expect(sep.ahorro).toBeNull();
@@ -278,7 +278,7 @@ describe("calcularPlan", () => {
       rubro({ id: "nomina1", tipo: "ingreso", monto_default: 10_000_000, desde: "2026-01", hasta: "2026-10" }),
       rubro({ id: "nomina2", tipo: "ingreso", monto_default: 10_000_000, desde: "2026-12" }),
     ];
-    const plan = calcularPlan({ rubros: dosIngresos, ajustes: [], gastos, hoy });
+    const plan = calcularPlan({ extractos: [], rubros: dosIngresos, ajustes: [], gastos, hoy });
     const oct = plan.find((m) => m.mes === "2026-10")!;
     const nov = plan.find((m) => m.mes === "2026-11")!;
     const dic = plan.find((m) => m.mes === "2026-12")!;
@@ -326,8 +326,8 @@ describe("calcularPlan con pagos", () => {
       rubro({ id: "luz", tipo: "fijo", monto_default: 150_000, desde: "2026-01" }),
     ];
     const hoy = "2026-10-10";
-    const con = calcularPlan({ rubros, ajustes: [], gastos: [], hoy, pagos: [pago("2026-10", "luz", 200_000)] });
-    const sin = calcularPlan({ rubros, ajustes: [], gastos: [], hoy, pagos: [] });
+    const con = calcularPlan({ extractos: [], rubros, ajustes: [], gastos: [], hoy, pagos: [pago("2026-10", "luz", 200_000)] });
+    const sin = calcularPlan({ extractos: [], rubros, ajustes: [], gastos: [], hoy, pagos: [] });
     const oct = (p: typeof con) => p.find((m) => m.mes === "2026-10")!;
     expect(oct(con).totalFijos).toBe(200_000);
     expect(oct(sin).totalFijos).toBe(150_000);
@@ -342,9 +342,6 @@ function extracto(over: Partial<TarjetaExtracto>): TarjetaExtracto {
   };
 }
 
-function abonoA(extracto_id: string, fecha: string, monto: number): TarjetaAbono {
-  return { id: `${extracto_id}-${fecha}`, cuenta_id: "c1", extracto_id, fecha, monto, nota: null, created_by: null, created_at: "" };
-}
 
 describe("calcularTC con extractos", () => {
   // Noviembre de 2026: el ciclo 2026-11 cerró el 14 y se paga el 2 de diciembre.
@@ -358,7 +355,7 @@ describe("calcularTC con extractos", () => {
   });
 
   it("con los dos extractos manda lo que dice el banco, y el consumo queda de referencia", () => {
-    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA, OCC], [])).toEqual({
+    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA, OCC])).toEqual({
       monto: 11_175_521,
       origen: "extracto",
       editable: false,
@@ -370,26 +367,32 @@ describe("calcularTC con extractos", () => {
   });
 
   it("con solo la VISA suma el consumo de la respaldo y lo marca como mezcla", () => {
-    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA], [])).toMatchObject({ monto: 10_481_383, origen: "extracto", mezcla: true });
+    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA])).toMatchObject({ monto: 10_481_383, origen: "extracto", mezcla: true });
   });
 
   it("una tarjeta fuera del sistema (6152) suma su extracto", () => {
     const otra = extracto({ id: "6152", tarjeta: "otra-6152", pago_total: 62_176, pago_minimo: 62_176 });
-    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA, OCC, otra], []).monto).toBe(11_237_697);
+    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA, OCC, otra]).monto).toBe(11_237_697);
   });
 
-  it("un abono hecho antes del mes ya salió de la caja: se resta; uno del mismo mes, no", () => {
-    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA, OCC], [abonoA("v", "2026-11-28", 1_000_000)]).monto).toBe(10_175_521);
-    expect(calcularTC(GASTOS, [], "2026-12", HOY, [VISA, OCC], [abonoA("v", "2026-12-02", 1_000_000)]).monto).toBe(11_175_521);
+  it("un extracto de otro ciclo no se cuela en un ciclo cerrado distinto", () => {
+    // Diciembre de 2026 paga el ciclo 2026-11; noviembre paga el 2026-10, que no tiene extracto.
+    expect(calcularTC(GASTOS, [], "2026-11", HOY, [VISA, OCC]).origen).toBe("real");
+  });
+
+  it("si la tarjeta sin extracto no consumió nada, no es mezcla", () => {
+    const soloPrincipal = [gasto("2026-11-01", 9_000_000)];
+    expect(calcularTC(soloPrincipal, [], "2026-12", HOY, [VISA])).toMatchObject({ monto: 5_481_383, mezcla: false });
   });
 
   it("un ciclo en curso ignora el extracto y sigue con el ritmo", () => {
     const deDic = extracto({ id: "d", ciclo: "2026-12", vence: "2027-01-02", pago_total: 1 });
-    expect(calcularTC(GASTOS, [], "2027-01", HOY, [deDic], []).origen).toBe("ritmo");
+    expect(calcularTC(GASTOS, [], "2027-01", HOY, [deDic]).origen).toBe("ritmo");
   });
 
-  it("calcularPlan pasa extractos y abonos a cada mes", () => {
-    const meses = calcularPlan({ rubros: [], ajustes: [], gastos: GASTOS, hoy: HOY, extractos: [VISA, OCC], abonos: [] });
+  it("calcularPlan pasa los extractos a cada mes y cada uno toma solo los de su ciclo", () => {
+    const meses = calcularPlan({ rubros: [], ajustes: [], gastos: GASTOS, hoy: HOY, extractos: [VISA, OCC] });
     expect(meses.find((m) => m.mes === "2026-12")!.tc.monto).toBe(11_175_521);
+    expect(meses.find((m) => m.mes === "2026-11")!.tc.origen).toBe("real");
   });
 });

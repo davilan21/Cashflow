@@ -97,7 +97,7 @@ Antes de crearla, confirmar que ningún PR abierto usa `0016`.
 |---|---|---|
 | `id` | uuid pk | |
 | `cuenta_id` | uuid not null → `cuentas(id)` on delete cascade | |
-| `tarjeta` | text not null | clave: `'principal'`, `'respaldo'` o una clave libre para tarjetas que no están en `expenses` (p. ej. `'occidente-6152'`). `check (tarjeta ~ '^[a-z0-9-]{1,40}$')` |
+| `tarjeta` | text not null | clave: `'principal'`, `'respaldo'` o una clave libre para tarjetas que no están en `expenses` (p. ej. `'otra-6152'`). `check (tarjeta ~ '^[a-z0-9-]{1,40}$')` |
 | `nombre` | text not null | lo que se ve: "VISA ·8244", "Occidente ·7095". `check (length(trim(nombre)) between 1 and 60)` |
 | `ciclo` | text not null | `'YYYY-MM'`: el ciclo de la app que factura este extracto (= `cicloQuePagaEn(mes de vence)`). Mismo `check` de formato que `plan_pagos.mes` |
 | `fecha_corte` | date null | informativa |
@@ -174,20 +174,20 @@ function resumenAPagar(extractos, abonos, ciclo, hoy): ResumenAPagar
 `calcularTC` recibe además los extractos y los abonos (parámetros nuevos,
 opcionales para no romper llamadas). Para un ciclo **cerrado**:
 
-- Si hay **al menos un** extracto de ese ciclo, el monto es, por extracto,
-  `max(0, pago_total − abonos con fecha anterior al mes M)` (M = el mes en que
-  vence), más el **consumo** de cada tarjeta del sistema (`'principal'`,
-  `'respaldo'`) que **no** tenga extracto en ese ciclo.
+- Si hay **al menos un** extracto de ese ciclo, el monto es la suma de los
+  `pago_total` de sus extractos, más el **consumo** de cada tarjeta del sistema
+  (`'principal'`, `'respaldo'`) que **no** tenga extracto en ese ciclo.
   `origen: "extracto"`, `editable: false`, `referencia` = consumo del ciclo,
   con `origenReferencia: "real"`.
 - Si no hay ninguno: igual que hoy (`origen: "real"`).
 
-**Por qué restar los abonos anteriores al mes (decisión mía):** el Plan es
-caja por mes. Un abono hecho en noviembre a un extracto que vence en
-diciembre ya salió de la caja de noviembre; contarlo otra vez en diciembre
-lo duplicaría. Los abonos *en exceso* sobre un extracto anterior no hace falta
-restarlos: el banco ya los descuenta del pago total del siguiente (así pasó
-con los $1,58M de noviembre).
+**Los abonos no se restan en el Plan (corregido en la revisión).** La primera
+versión restaba los abonos hechos antes del mes M "porque ya salieron de la
+caja de un mes anterior". Pero ningún mes anterior los suma: el mes M−1 paga
+el ciclo anterior. Restarlos hacía desaparecer esa plata del Plan e inflaba el
+ahorro acumulado. Ahora el extracto cuenta entero en el mes en que vence; un
+abono anticipado solo corre la salida unos días. Los abonos se usan en el
+bloque "A pagar" (cuánto falta), no en el Plan.
 
 **Límite conocido (aceptado):** las compras "manuales" quedan como
 `tarjeta = 'principal'` (default de `0014`). Si la principal no tiene extracto
@@ -213,10 +213,10 @@ extracto y otra sin él), la línea lo indica ("según extracto + consumo").
 - Estado por fecha: pendiente / vence pronto (≤ 3 días) / vencido / pagado.
 - Mínimo cubierto con un abono parcial.
 - Plan: ciclo cerrado con ambos extractos, con uno solo (mezcla), con una
-  tarjeta extra (`occidente-6152`), y ciclo en curso (ignora extractos).
+  tarjeta extra (`otra-6152`), y ciclo en curso (ignora extractos).
 - Un extracto de otro ciclo no se cuela.
-- Plan: un abono con fecha anterior al mes de vencimiento se resta; uno del
-  mismo mes no.
+- Plan: un extracto de otro ciclo no se cuela; sin consumo en la tarjeta sin
+  extracto no hay mezcla.
 - Qué ciclo muestra el bloque: viendo el en curso aparece el anterior mientras
   tenga `falta > 0` o no haya vencido, y desaparece cuando está pagado y vencido.
 - La validación ciclo ↔ vence rechaza un vence fuera del mes siguiente al ciclo.
@@ -285,7 +285,7 @@ Con aprobación explícita de David, Claude carga los extractos del ciclo
   2026-12-02. **El mínimo hay que confirmarlo en el extracto** al cargar: el
   PDF muestra "para pago a plazos" $4.934.000 y "pago mínimo alterno"
   $164.000, y no se verificó cuál es el mínimo.
-- Occidente ·6152 (`occidente-6152`): ~$62.176, **confirmar en el extracto si
+- Occidente ·6152 (`otra-6152`): ~$62.176, **confirmar en el extracto si
   es el total o el mínimo** antes de cargarlo.
 
 El ciclo `2026-10` (extractos de octubre, ya pagados) no se carga salvo que
