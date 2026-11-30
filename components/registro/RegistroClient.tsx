@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { listarGastos, listarCategorias, obtenerSettings, actualizarTopes } from "@/lib/supabase/queries";
+import { borrarAbono, borrarExtracto, guardarExtracto, listarAbonos, listarExtractos, registrarAbono, type NuevoExtracto } from "@/lib/extractos/queries";
+import { cicloDelBloque, quitarExtracto, resumenAPagar } from "@/lib/extractos/calculo";
 import { useGastos } from "@/hooks/useGastos";
 import { useToast } from "@/hooks/useToast";
 import {
@@ -21,7 +23,7 @@ import {
 import { etiquetaMitad1, etiquetaMitad2 } from "@/lib/labels";
 import { pesos } from "@/lib/money";
 import { totalesPorTarjeta } from "@/lib/historial";
-import type { Category, Expense, Miembro, NuevoGasto, Settings } from "@/lib/types";
+import type { Category, Expense, Miembro, NuevoGasto, Settings, TarjetaAbono, TarjetaExtracto } from "@/lib/types";
 
 import { CicloHeader } from "./CicloHeader";
 import { TopeCard } from "./TopeCard";
@@ -33,6 +35,9 @@ import { ListaMovimientos } from "./ListaMovimientos";
 import { EditarGastoModal } from "./EditarGastoModal";
 import { TopesModal } from "./TopesModal";
 import { TopeQuincena } from "./TopeQuincena";
+import { APagarCard } from "./APagarCard";
+import { ExtractoModal } from "./ExtractoModal";
+import { AbonoModal } from "./AbonoModal";
 import { Banner } from "@/components/ui/Banner";
 import { Toast } from "@/components/ui/Toast";
 
@@ -45,6 +50,8 @@ export function RegistroClient({
   categorias: categoriasIniciales,
   settingsIniciales,
   miembros,
+  extractosIniciales,
+  abonosIniciales,
   lecturaFallida,
 }: {
   userId: string;
@@ -53,6 +60,8 @@ export function RegistroClient({
   categorias: Category[];
   settingsIniciales: Settings;
   miembros: Miembro[];
+  extractosIniciales: TarjetaExtracto[];
+  abonosIniciales: TarjetaAbono[];
   lecturaFallida: boolean;
 }) {
   const supabase = useMemo(() => createClient(), []);
@@ -97,18 +106,27 @@ export function RegistroClient({
   const [propuestos, setPropuestos] = useState<NuevoGasto[] | null>(null);
   const [editando, setEditando] = useState<Expense | null>(null);
   const [editandoTopes, setEditandoTopes] = useState(false);
+  const [extractos, setExtractos] = useState(extractosIniciales);
+  const [abonos, setAbonos] = useState(abonosIniciales);
+  // undefined = cerrado; null = extracto nuevo.
+  const [editandoExtracto, setEditandoExtracto] = useState<TarjetaExtracto | null | undefined>(undefined);
+  const [abonandoA, setAbonandoA] = useState<string | null>(null);
 
   const catById = (id: string) => categorias.find((c) => c.id === id) ?? CATEGORIA_VACIA;
 
   const reintentar = async () => {
     setCargandoReintento(true);
-    const [gastosRes, categoriasRes, settingsRes] = await Promise.all([
+    const [gastosRes, categoriasRes, settingsRes, extractosRes, abonosRes] = await Promise.all([
       listarGastos(supabase),
       listarCategorias(supabase),
       obtenerSettings(supabase),
+      listarExtractos(supabase),
+      listarAbonos(supabase),
     ]);
     setCargandoReintento(false);
-    if (gastosRes.error || categoriasRes.error || settingsRes.error) return;
+    if (gastosRes.error || categoriasRes.error || settingsRes.error || extractosRes.error || abonosRes.error) return;
+    setExtractos(extractosRes.data ?? []);
+    setAbonos(abonosRes.data ?? []);
     reemplazarGastos(gastosRes.data ?? []);
     setCategorias(categoriasRes.data ?? []);
     if (settingsRes.data) setSettings(settingsRes.data);
@@ -219,6 +237,39 @@ export function RegistroClient({
     }
   };
 
+  // Extractos y abonos: el estado solo cambia con lo que la base confirma.
+  const cicloBloque = cicloDelBloque(ciclo, extractos, abonos, hoy);
+  const resumenBloque = cicloBloque ? resumenAPagar(extractos, abonos, cicloBloque, hoy) : null;
+
+  const guardarElExtracto = async (datos: NuevoExtracto) => {
+    const { data, error: err } = await guardarExtracto(supabase, cuentaId, datos);
+    if (err || !data) return mostrar("No se pudo guardar el extracto");
+    setExtractos((xs) => [...xs.filter((x) => x.id !== data.id), data]);
+    setEditandoExtracto(undefined);
+  };
+
+  const borrarElExtracto = async (id: string) => {
+    const { error: err } = await borrarExtracto(supabase, cuentaId, id);
+    if (err) return mostrar("No se pudo borrar el extracto");
+    const r = quitarExtracto(extractos, abonos, id);
+    setExtractos(r.extractos);
+    setAbonos(r.abonos);
+    setEditandoExtracto(undefined);
+  };
+
+  const registrarElAbono = async (extractoId: string, monto: number, fecha: string, nota: string | null) => {
+    const { data, error: err } = await registrarAbono(supabase, cuentaId, extractoId, monto, fecha, nota);
+    if (err || !data) return mostrar("No se pudo registrar el abono");
+    setAbonos((xs) => [...xs, data]);
+    setAbonandoA(null);
+  };
+
+  const borrarElAbono = async (id: string) => {
+    const { error: err } = await borrarAbono(supabase, cuentaId, id);
+    if (err) return mostrar("No se pudo borrar el abono");
+    setAbonos((xs) => xs.filter((a) => a.id !== id));
+  };
+
   const guardarEdicion = async (cambios: { monto: number; categoria: string; nota: string; fecha: string }) => {
     if (!editando) return;
     await editar(editando.id, cambios);
@@ -261,6 +312,19 @@ export function RegistroClient({
         quincena1={quincena1}
         quincena2={quincena2}
       />
+
+      {cicloBloque && resumenBloque && (
+        <APagarCard
+          ciclo={cicloBloque}
+          esCicloAnterior={cicloBloque !== ciclo}
+          resumen={resumenBloque}
+          hoy={hoy}
+          soloLectura={bloqueado}
+          onNuevoExtracto={() => setEditandoExtracto(null)}
+          onEditarExtracto={(id) => setEditandoExtracto(extractos.find((e) => e.id === id))}
+          onAbonar={setAbonandoA}
+        />
+      )}
 
       <EntradaTexto
         texto={texto}
@@ -340,6 +404,26 @@ export function RegistroClient({
           topeQuincena={settings.tope_quincena}
           onGuardar={guardarTopes}
           onCerrar={() => setEditandoTopes(false)}
+        />
+      )}
+
+      {editandoExtracto !== undefined && cicloBloque && (
+        <ExtractoModal
+          ciclo={cicloBloque}
+          inicial={editandoExtracto}
+          onGuardar={guardarElExtracto}
+          onBorrar={() => editandoExtracto && borrarElExtracto(editandoExtracto.id)}
+          onCerrar={() => setEditandoExtracto(undefined)}
+        />
+      )}
+
+      {abonandoA && resumenBloque?.tarjetas.some((t) => t.extractoId === abonandoA) && (
+        <AbonoModal
+          resumen={resumenBloque.tarjetas.find((t) => t.extractoId === abonandoA)!}
+          abonos={abonos.filter((a) => a.extracto_id === abonandoA)}
+          onRegistrar={(monto, fecha, nota) => registrarElAbono(abonandoA, monto, fecha, nota)}
+          onBorrar={borrarElAbono}
+          onCerrar={() => setAbonandoA(null)}
         />
       )}
 
