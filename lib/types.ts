@@ -144,6 +144,34 @@ export interface PlanPago {
   updated_at: string;
 }
 
+/** Extracto de una tarjeta para un ciclo, tal como lo emite el banco. `ciclo` = mes de cierre que factura. */
+export interface TarjetaExtracto {
+  id: string;
+  cuenta_id: string;
+  tarjeta: string; // 'principal' | 'respaldo' | clave libre (p. ej. 'otra-6152')
+  nombre: string;
+  ciclo: string; // 'YYYY-MM'
+  fecha_corte: string | null; // 'YYYY-MM-DD'
+  vence: string; // 'YYYY-MM-DD'
+  pago_total: number;
+  pago_minimo: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Un abono hecho contra un extracto. */
+export interface TarjetaAbono {
+  id: string;
+  cuenta_id: string;
+  extracto_id: string;
+  fecha: string; // 'YYYY-MM-DD'
+  monto: number;
+  nota: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
 export type TipoInstrumento = "cdt" | "acciones" | "fondo" | "cuenta" | "otro";
 export type Moneda = "COP" | "USD";
 export type TipoMovimiento = "aporte" | "retiro";
@@ -431,6 +459,51 @@ export interface Database {
           monto?: number;
           pagado_el?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      tarjeta_extractos: {
+        Row: TarjetaExtracto;
+        Insert: {
+          id?: string;
+          cuenta_id: string;
+          tarjeta: string;
+          nombre: string;
+          ciclo: string;
+          fecha_corte?: string | null;
+          vence: string;
+          pago_total: number;
+          pago_minimo: number;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          nombre?: string;
+          fecha_corte?: string | null;
+          vence?: string;
+          pago_total?: number;
+          pago_minimo?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      tarjeta_abonos: {
+        Row: TarjetaAbono;
+        Insert: {
+          id?: string;
+          cuenta_id: string;
+          extracto_id: string;
+          fecha: string;
+          monto: number;
+          nota?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          fecha?: string;
+          monto?: number;
+          nota?: string | null;
         };
         Relationships: [];
       };
