@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listarGastos, listarCategorias, obtenerSettings, obtenerMiCuenta, listarMiembros } from "@/lib/supabase/queries";
+import { listarAbonos, listarExtractos } from "@/lib/extractos/queries";
 import { RegistroClient } from "@/components/registro/RegistroClient";
 
 export default async function RegistroPage() {
@@ -11,12 +12,14 @@ export default async function RegistroPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [cuentaRes, gastosRes, categoriasRes, settingsRes, miembrosRes] = await Promise.all([
+  const [cuentaRes, gastosRes, categoriasRes, settingsRes, miembrosRes, extractosRes, abonosRes] = await Promise.all([
     obtenerMiCuenta(supabase, user.id),
     listarGastos(supabase),
     listarCategorias(supabase),
     obtenerSettings(supabase),
     listarMiembros(supabase),
+    listarExtractos(supabase),
+    listarAbonos(supabase),
   ]);
 
   const cuentaId = cuentaRes.data;
@@ -24,7 +27,14 @@ export default async function RegistroPage() {
   // Nunca asumir "base vacía" ante un error de lectura: si algo falló (incluida
   // la cuenta), la pantalla entra en modo de solo lectura y ofrece reintentar.
   const lecturaFallida = Boolean(
-    cuentaRes.error || !cuentaId || gastosRes.error || categoriasRes.error || settingsRes.error || miembrosRes.error
+    cuentaRes.error ||
+      !cuentaId ||
+      gastosRes.error ||
+      categoriasRes.error ||
+      settingsRes.error ||
+      miembrosRes.error ||
+      extractosRes.error ||
+      abonosRes.error
   );
 
   return (
@@ -41,6 +51,8 @@ export default async function RegistroPage() {
               : settingsRes.data
           }
           miembros={lecturaFallida ? [] : miembrosRes.data ?? []}
+          extractosIniciales={lecturaFallida ? [] : extractosRes.data ?? []}
+          abonosIniciales={lecturaFallida ? [] : abonosRes.data ?? []}
           lecturaFallida={lecturaFallida}
         />
       </Suspense>

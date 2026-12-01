@@ -1,5 +1,5 @@
 import { cicloDe, cicloFin, cicloInicio, desplazarMes, diasCorridosEnRango, diasEntre, mesDe } from "@/lib/ciclo";
-import type { Expense, PlanAjuste, PlanPago, PlanRubro, TipoRubro } from "@/lib/types";
+import type { Expense, PlanAjuste, PlanPago, PlanRubro, Tarjeta, TarjetaExtracto, TipoRubro } from "@/lib/types";
 import type { OrigenTC } from "./etiquetas";
 
 export interface LineaPlan {
@@ -59,6 +59,8 @@ export interface TCPlan {
   referencia: number;
   /** Cuál de los tres es la referencia. Igual a `origen` salvo cuando hay ajuste manual. */
   origenReferencia: Exclude<OrigenTC, "manual">;
+  /** Con origen "extracto": alguna tarjeta del sistema no tiene extracto y entra por su consumo. */
+  mezcla?: boolean;
 }
 
 export function estadoCiclo(ciclo: string, hoy: string): EstadoCiclo {
@@ -99,14 +101,43 @@ export function cicloQuePagaEn(mes: string): string {
   return desplazarMes(mes, -1);
 }
 
-export function calcularTC(gastos: Expense[], ajustes: PlanAjuste[], mes: string, hoy: string): TCPlan {
+const TARJETAS_DEL_SISTEMA: Tarjeta[] = ["principal", "respaldo"];
+
+export function calcularTC(
+  gastos: Expense[],
+  ajustes: PlanAjuste[],
+  mes: string,
+  hoy: string,
+  extractos: TarjetaExtracto[] = []
+): TCPlan {
   const ciclo = cicloQuePagaEn(mes);
   const estado = estadoCiclo(ciclo, hoy);
   const real = totalCiclo(gastos, ciclo);
 
   if (estado === "cerrado") {
     // La factura ya está. Un ajuste guardado antes del cierre se ignora.
-    return { monto: real, origen: "real", editable: false, ciclo, referencia: real, origenReferencia: "real" };
+    const delCiclo = extractos.filter((e) => e.ciclo === ciclo);
+    if (delCiclo.length === 0) {
+      return { monto: real, origen: "real", editable: false, ciclo, referencia: real, origenReferencia: "real" };
+    }
+    // Lo que dice el banco. Los abonos no se restan: un abono anticipado (p. ej. el
+    // 28 para un extracto que vence el 2) no lo suma ningún otro mes, así que
+    // restarlo acá lo haría desaparecer del Plan. Se cuenta entero en el mes en que vence.
+    const segunExtractos = delCiclo.reduce((s, e) => s + e.pago_total, 0);
+    // Las tarjetas del sistema sin extracto entran por su consumo.
+    const sinExtracto = TARJETAS_DEL_SISTEMA.filter((t) => !delCiclo.some((e) => e.tarjeta === t)).map((t) =>
+      totalCiclo(gastos.filter((g) => g.tarjeta === t), ciclo)
+    );
+    const consumoSinExtracto = sinExtracto.reduce((s, x) => s + x, 0);
+    return {
+      monto: segunExtractos + consumoSinExtracto,
+      origen: "extracto",
+      editable: false,
+      ciclo,
+      referencia: real,
+      origenReferencia: "real",
+      mezcla: sinExtracto.some((x) => x > 0),
+    };
   }
 
   const manual = ajustes.find((a) => a.mes === mes && a.rubro_id === null);
@@ -154,8 +185,10 @@ export function calcularPlan(opts: {
   mesesAtras?: number;
   mesesAdelante?: number;
   pagos?: PlanPago[];
+  /** Obligatorio: un llamador que lo omita mostraría otra cifra que /plan sin que nada avise. */
+  extractos: TarjetaExtracto[];
 }): MesPlan[] {
-  const { rubros, ajustes, gastos, hoy, mesesAtras = 3, mesesAdelante = 6, pagos = [] } = opts;
+  const { rubros, ajustes, gastos, hoy, mesesAtras = 3, mesesAdelante = 6, pagos = [], extractos } = opts;
   const mesActual = mesDe(hoy);
   let acumulado: number | null = null;
 
@@ -164,7 +197,7 @@ export function calcularPlan(opts: {
     const fijos = lineasDe(rubros, ajustes, mes, "fijo", pagos);
     const totalIngresos = suma(ingresos);
     const totalFijos = suma(fijos);
-    const tc = calcularTC(gastos, ajustes, mes, hoy);
+    const tc = calcularTC(gastos, ajustes, mes, hoy, extractos);
     const ahorro = ingresos.length === 0 ? null : totalIngresos - totalFijos - tc.monto;
 
     const esActual = mes === mesActual;

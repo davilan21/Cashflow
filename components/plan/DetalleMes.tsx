@@ -1,7 +1,7 @@
 "use client";
 
 import { pesos } from "@/lib/money";
-import { etiquetaOrigenTC } from "@/lib/plan/etiquetas";
+import { etiquetaTC } from "@/lib/plan/etiquetas";
 import { etiquetaFechaCorta } from "@/lib/pagos/etiquetas";
 import type { LineaPlan, MesPlan } from "@/lib/plan/calculo";
 import { IconoLapiz } from "@/components/ui/Iconos";
@@ -78,7 +78,7 @@ export function DetalleMes({ mes, onEditar }: { mes: MesPlan; onEditar: (rubroId
         <div className="text-[11px] tracking-wider uppercase text-muted font-semibold">Tarjeta</div>
         <Linea
           nombre="Factura del ciclo"
-          detalle={etiquetaOrigenTC(mes.tc.origen)}
+          detalle={etiquetaTC(mes.tc)}
           monto={mes.tc.monto}
           ajustado={mes.tc.origen === "manual"}
           onClick={mes.tc.editable ? () => onEditar(null) : undefined}

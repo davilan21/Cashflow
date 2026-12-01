@@ -33,7 +33,7 @@ export function GraficaAhorro({ plan, onSeleccionar }: { plan: MesPlan[]; onSele
           <Bar dataKey="valor" radius={[5, 5, 2, 2]} onClick={(d: MesPlan) => onSeleccionar(d.mes)} cursor="pointer" isAnimationActive={false}>
             {/* Estimados (todo lo que no es factura) van translúcidos, como GraficaCiclos hace con el ciclo en curso. */}
             {datos.map((m) => (
-              <Cell key={m.mes} fill={m.valor < 0 ? ALERTA : OK} fillOpacity={m.tc.origen === "real" ? 1 : 0.55} />
+              <Cell key={m.mes} fill={m.valor < 0 ? ALERTA : OK} fillOpacity={m.tc.origen === "real" || m.tc.origen === "extracto" ? 1 : 0.55} />
             ))}
             <LabelList
               dataKey="valor"

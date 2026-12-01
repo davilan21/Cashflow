@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { listarGastos, listarMiembros, obtenerMiCuenta } from "@/lib/supabase/queries";
 import { listarAjustes, listarRubros } from "@/lib/plan/queries";
 import { calcularPlan } from "@/lib/plan/calculo";
+import { listarExtractos } from "@/lib/extractos/queries";
 import { listarInstrumentos, listarMovimientos, listarTrm, listarValoraciones } from "@/lib/ahorros/queries";
 import { hoyISO } from "@/lib/ciclo";
 import { AhorrosClient } from "@/components/ahorros/AhorrosClient";
@@ -14,7 +15,7 @@ export default async function AhorrosPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [cuentaRes, instRes, movRes, valRes, trmRes, miembrosRes, rubrosRes, ajustesRes, gastosRes] = await Promise.all([
+  const [cuentaRes, instRes, movRes, valRes, trmRes, miembrosRes, rubrosRes, ajustesRes, gastosRes, extractosRes] = await Promise.all([
     obtenerMiCuenta(supabase, user.id),
     listarInstrumentos(supabase),
     listarMovimientos(supabase),
@@ -24,17 +25,24 @@ export default async function AhorrosPage() {
     listarRubros(supabase),
     listarAjustes(supabase),
     listarGastos(supabase),
+    listarExtractos(supabase),
   ]);
 
   const cuentaId = cuentaRes.data;
   const lecturaFallida = Boolean(
     cuentaRes.error || !cuentaId || instRes.error || movRes.error || valRes.error || trmRes.error ||
-      miembrosRes.error || rubrosRes.error || ajustesRes.error || gastosRes.error
+      miembrosRes.error || rubrosRes.error || ajustesRes.error || gastosRes.error || extractosRes.error
   );
 
   const plan = lecturaFallida
     ? []
-    : calcularPlan({ rubros: rubrosRes.data ?? [], ajustes: ajustesRes.data ?? [], gastos: gastosRes.data ?? [], hoy: hoyISO() });
+    : calcularPlan({
+        rubros: rubrosRes.data ?? [],
+        ajustes: ajustesRes.data ?? [],
+        gastos: gastosRes.data ?? [],
+        hoy: hoyISO(),
+        extractos: extractosRes.data ?? [],
+      });
 
   return (
     <AhorrosClient

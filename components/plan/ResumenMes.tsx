@@ -1,5 +1,5 @@
 import { pesos } from "@/lib/money";
-import { etiquetaMes, etiquetaOrigenTC } from "@/lib/plan/etiquetas";
+import { etiquetaMes, etiquetaTC } from "@/lib/plan/etiquetas";
 import type { MesPlan } from "@/lib/plan/calculo";
 
 export function textoAhorro(ahorro: number | null): string {
@@ -27,7 +27,7 @@ export function ResumenMes({ mes, ultimo }: { mes: MesPlan; ultimo: MesPlan }) {
         </div>
         <div>
           <div className="text-muted">
-            Gastos <span className="text-[11px]">· TC {etiquetaOrigenTC(mes.tc.origen)}</span>
+            Gastos <span className="text-[11px]">· TC {etiquetaTC(mes.tc)}</span>
           </div>
           <div className="num text-ink font-medium">{pesos(gastos)}</div>
         </div>
